@@ -36,12 +36,17 @@ impl Cart {
 
         // only iNes supported
         let rom_start = header.len();
-        let mut prg = bytes[rom_start..rom_start + header.prg_size].to_vec();
+        // prg_size / chr_size come from the (untrusted) header and can claim far
+        // more data than the file actually contains; clamp each slice to the
+        // bytes present so a truncated ROM is padded below instead of panicking.
+        let prg_end = rom_start.saturating_add(header.prg_size).min(bytes.len());
+        let mut prg = bytes[rom_start.min(bytes.len())..prg_end].to_vec();
         let mut chr = if header.has_chr_ram {
             vec![0; header.chr_size]
         } else {
-            let chr_start = rom_start + header.prg_size;
-            bytes[chr_start..chr_start + header.chr_size].to_vec()
+            let chr_start = (rom_start + header.prg_size).min(bytes.len());
+            let chr_end = chr_start.saturating_add(header.chr_size).min(bytes.len());
+            bytes[chr_start..chr_end].to_vec()
         };
 
         // fill with zeroes if rom is not large enough
@@ -177,7 +182,8 @@ impl NesRomData {
         let res = match header {
             Ok(mut header) => {
                 // query additional information about rom
-                let entry = GAMES_DB.query(&bytes[header.len()..]);
+                let db_start = header.len().min(bytes.len());
+                let entry = GAMES_DB.query(&bytes[db_start..]);
                 if let Some(entry) = entry {
                     // we do not trust INes, get all data from database
                     if header.format == HeaderFormat::INes {
